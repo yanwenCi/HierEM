@@ -68,7 +68,7 @@ def parse_args():
     parser.add_argument("--data_path_test", type=str, default=None)
     parser.add_argument("--phase", type=str, required=True)
 
-    parser.add_argument("--epochs", type=int, default=100)
+    parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--epochs_test", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--lr", type=float, default=1e-2)
@@ -78,6 +78,7 @@ def parse_args():
     parser.add_argument("--em_outer_iters", type=int, default=3)
     parser.add_argument("--ckpt", type=str, default="checkpoints/CNN_seg.pth")
     parser.add_argument("--gpu", type=str, default="0")
+    parser.add_argument("--test_loso", action="store_true")
     return parser.parse_args()
 
 
@@ -95,11 +96,14 @@ def main(args):
     mask_reduce="reader",      # or "vote"
     reader_index=0,
     )
-
+    if args.test_loso:
+        phase = "loso"
+    else:
+        phase = "test"
     val_path=args.data_path_test if args.data_path_test is not None else args.data_path
     val_ds = HierEMDataset(
         data_path=val_path,
-        phase="test",
+        phase=phase,
         transform=make_val_transform_3d(),
         mimic_R=False,
         mask_reduce="reader",      # or "vote"
@@ -226,7 +230,7 @@ def main(args):
                 print(f"  -> New best model saved to {args.ckpt}")
 
        
-def test(args, ckpt, val_loader):
+def test(args, ckpt, val_loader, save_logs):
     from evaluation import validate_hier_em, print_validation_report
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = get_unet(
@@ -236,7 +240,7 @@ def test(args, ckpt, val_loader):
     ).to(device)
     model.load_state_dict(ckpt["model_state_dict"])
     model.eval()
-    res = validate_hier_em(model, val_loader, device)
+    res = validate_hier_em(model, val_loader, device, save_logs=save_logs)
     print_validation_report(res)
             
             
@@ -248,11 +252,15 @@ if __name__ == "__main__":
     if args.phase == "train":
         main(args)
     elif args.phase == "test":
+        if args.test_loso:
+            data_phase = "loso"
+        else:
+            data_phase = "test"
         ckpt = torch.load(args.ckpt, map_location='cpu', weights_only=True)
         val_path=args.data_path_test if args.data_path_test is not None else args.data_path
         val_ds = HierEMDataset(
         data_path=val_path,
-        phase="test",
+        phase=data_phase,
         transform=make_val_transform_3d(),
         mimic_R=False,
         mask_reduce="reader",      # or "vote"
@@ -266,4 +274,4 @@ if __name__ == "__main__":
         num_workers=1,
         pin_memory=True,
         )
-        test(args, ckpt, val_loader)
+        test(args, ckpt, val_loader, save_logs=args.ckpt.split('/')[-1].split('.')[0]+f"_{data_phase}")

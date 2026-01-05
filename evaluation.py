@@ -28,12 +28,15 @@ import torch
 import torch.nn.functional as F
 import matplotlib.pyplot as plt
 import csv
+from utils import hd95_function
+import json
 # -------------------------
 # Metric helpers
 # -------------------------
 
 def sigmoid(x: torch.Tensor) -> torch.Tensor:
     return torch.sigmoid(x)
+
 
 def dice_from_probs(p: torch.Tensor, y: torch.Tensor, thr: float = 0.5, eps: float = 1e-6) -> torch.Tensor:
     """
@@ -142,6 +145,8 @@ class CountAverager:
         return self.tp / (self.tp + self.fn + eps)
     def specificity(self, eps: float = 1e-6) -> float:
         return self.tn / (self.tn + self.fp + eps)
+    def precision(self, eps: float = 1e-6) -> float:
+        return self.tp / (self.tp + self.fp + eps)
 
 @dataclass
 class RiskCoverageResult:
@@ -175,7 +180,7 @@ def validate_hier_em(
     risk_coverages: Optional[List[float]] = None,
     uncertainty_mode: str = "entropy",  # "entropy" | "margin"
     early_stop: bool = False,
-    save_logs: bool = False,
+    save_logs: str = None,
 ) -> Dict:
     """
     Returns a dict containing:
@@ -194,6 +199,7 @@ def validate_hier_em(
     iou_avg = ScalarAverager()
     brier_avg = ScalarAverager()
     counts = CountAverager()
+    hd95_avg = ScalarAverager()
 
     # ECE bins
     conf_sum = torch.zeros(ece_bins, device=device)
@@ -206,7 +212,7 @@ def validate_hier_em(
     site_iou: Dict[int, ScalarAverager] = {}
     site_counts: Dict[int, CountAverager] = {}
     site_brier: Dict[int, ScalarAverager] = {}
-
+    site_hd95: Dict[int, ScalarAverager] = {}
     # per-case error/uncertainty for correlation
     case_errors = []
     case_uncert = []
@@ -218,11 +224,13 @@ def validate_hier_em(
     for i, batch in enumerate(loader):
         if early_stop and i > 40:
             break
+        
         x = batch["image"].to(device)
         y = batch["mask"].to(device).float()
         site_id = batch["site_id"].to(device).long()
         case_id = batch["case_id"].to(device).long()
-        
+        if x.size(0)*(i+1) > 400:
+            break
         logits = net(x)
         p = sigmoid(logits)  # [B,1,...]
         ybin = (y > 0.5).float()
@@ -242,13 +250,17 @@ def validate_hier_em(
         brier = (p - ybin).pow(2).mean(dim=list(range(1, p.dim())))  # [B]
         brier_avg.update(float(brier.mean().item()), count=x.size(0))
 
+        # hd95
+        hd95 = hd95_function(p, ybin, spacing=(0.5, 0.50, 1))
+        hd95_avg.update(float(hd95.mean().item()), count=x.size(0))
+
 
         # --- per-case breakdown
         B = int(site_id.shape[0])
 
         for i in range(B):
             sid = int(site_id[i].item()) if torch.is_tensor(site_id[i]) else int(site_id[i])
-            if save_logs:
+            if save_logs is not None:
                 per_case_rows.append({
                 "site_id": sid,
                 "case_id": (case_id[i].detach().cpu().item() if case_id is not None else None),
@@ -256,6 +268,7 @@ def validate_hier_em(
                 "dice":  float(dice_b[i].detach().cpu().item()),
                 "iou":   float(iou_b[i].detach().cpu().item()),
                 "brier": float(brier[i].detach().cpu().item()),
+                "hd95":  float(hd95[i].detach().item()),
 
                 "TP": float(TP[i].detach().cpu().item()),
                 "FP": float(FP[i].detach().cpu().item()),
@@ -271,6 +284,7 @@ def validate_hier_em(
                 site_iou[sid] = ScalarAverager()
                 site_counts[sid] = CountAverager()
                 site_brier[sid] = ScalarAverager()
+                site_hd95[sid] = ScalarAverager()
 
             site_dice[sid].update(float(dice_b[m].mean().item()), count=int(m.sum().item()))
             site_iou[sid].update(float(iou_b[m].mean().item()), count=int(m.sum().item()))
@@ -278,7 +292,7 @@ def validate_hier_em(
             site_counts[sid].update(
                 TP[m].sum().item(), FP[m].sum().item(), TN[m].sum().item(), FN[m].sum().item()
             )
-
+            site_hd95[sid].update(float(hd95[m.cpu()].mean().item()), count=int(m.sum().item()))
         # --- ECE (sample voxels for memory)
         if ece_vox_used < max_ece_voxels:
             # flatten all voxels in batch
@@ -359,9 +373,11 @@ def validate_hier_em(
         per_site[int(sid)] = {
             "dice_mean": site_dice[sid].mean(),
             "iou_mean": site_iou[sid].mean(),
+            "prec": site_counts[sid].precision(),
             "sens": site_counts[sid].sensitivity(),
             "spec": site_counts[sid].specificity(),
             "brier": site_brier[sid].mean(),
+            "hd95": site_hd95[sid].mean(),
         }
 
     plt.plot(risk_coverages, rc_dice)
@@ -373,9 +389,11 @@ def validate_hier_em(
         "thr": thr,
         "dice_mean": dice_avg.mean(),
         "iou_mean": iou_avg.mean(),
+        "prec": counts.precision(),
         "sens": counts.sensitivity(),
         "spec": counts.specificity(),
         "brier": brier_avg.mean(),
+        "hd95": hd95_avg.mean(),
         "ece": ece,
         "uncertainty_error_corr": corr,
         "risk_coverage": {
@@ -386,16 +404,17 @@ def validate_hier_em(
         "per_site": per_site,
         "ece_voxels_used": int(ece_vox_used),
     }
-    if save_logs:
-        with open('checkpoints/mean_results.txt', 'w') as f:
-            for key, value in out.items():
-                f.write(f"{key}: {value}\n")
+    if save_logs is not None:
+        with open(f'checkpoints/{save_logs}_mean_results.json', 'w') as f:
+            json.dump(out, f)
 
-        with open('checkpoints/per_case_results.csv', 'w') as f:
+        with open(f'checkpoints/{save_logs}_per_case_results.csv', 'w') as f:
             writer = csv.writer(f)
-            writer.writerow(['site_id', 'case_id', 'dice', 'iou', 'brier', 'TP', 'FP', 'TN', 'FN'])
+            writer.writerow(['site_id', 'case_id', 'dice', 'iou', 'hd95', 'brier', 'TP', 'FP', 'TN', 'FN'])
             for row in per_case_rows:
-                writer.writerow([row['site_id'], row['case_id'], row['dice'], row['iou'], row['brier'], row['TP'], row['FP'], row['TN'], row['FN']])
+                writer.writerow([row['site_id'], row['case_id'], row['dice'], row['iou'], row['hd95'], row['brier'], row['TP'], row['FP'], row['TN'], row['FN']])
+            # write the mean results
+            
     return out
 
 
@@ -407,15 +426,15 @@ def validate_hier_em(
 
 def print_validation_report(res: Dict):
     print(f"Threshold: {res['thr']}")
-    print(f"Dice(mean): {res['dice_mean']:.4f}   IoU(mean): {res['iou_mean']:.4f}")
-    print(f"Sens: {res['sens']:.4f}   Spec: {res['spec']:.4f}")
+    print(f"Dice(mean): {res['dice_mean']:.4f}   IoU(mean): {res['iou_mean']:.4f}  HD95: {res['hd95']:.4f}")
+    print(f"Sens: {res['sens']:.4f}   Spec: {res['spec']:.4f}  Prec: {res['prec']:.4f}")
     print(f"Brier: {res['brier']:.6f}  ECE: {res['ece']:.6f}  Unc-Err Corr: {res['uncertainty_error_corr']:.4f}")
     print("Risk–Coverage (Dice on retained voxels):")
     for c, d in zip(res["risk_coverage"]["coverages"], res["risk_coverage"]["dice"]):
         print(f"  coverage={c:>4.2f}  dice={d:.4f}")
     print("Per-site:")
     for sid, r in res["per_site"].items():
-        print(f"  site={sid}: dice={r['dice_mean']:.4f}, iou={r['iou_mean']:.4f}, sens={r['sens']:.4f}, spec={r['spec']:.4f}, brier={r['brier']:.6f}")
+        print(f"  site={sid}: dice={r['dice_mean']:.4f}, iou={r['iou_mean']:.4f}, sens={r['sens']:.4f}, spec={r['spec']:.4f}, brier={r['brier']:.6f}, hd95={r['hd95']:.4f}")
 
 def plot_risk_coverage_dice(res: Dict):
     risk_coverages = res["risk_coverage"]["coverages"]
@@ -458,6 +477,8 @@ def plot_risk_coverage_dice(res: Dict):
     fig.tight_layout()
     fig.savefig("risk_coverage_dice.png", bbox_inches="tight")
     plt.close(fig)
+
+
 
 # -------------------------
 # Example usage

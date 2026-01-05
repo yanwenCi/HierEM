@@ -3,6 +3,10 @@ import torch.nn as nn
 import torch.nn.functional as F
 import math
 
+import numpy as np
+from scipy.ndimage import binary_erosion, distance_transform_edt
+
+
 # You can replace this with your own UNet if you don’t want MONAI
 try:
     from monai.networks.nets import UNet
@@ -57,3 +61,72 @@ def sigmoid_ramp(t: int, T: int, max_val: float = 0.5, k: float = 10.0) -> float
     return max_val * (s_t - s_0) / (s_T - s_0) 
 
 
+def _surface(mask: np.ndarray) -> np.ndarray:
+    """
+    Extract a 1-voxel-thick surface/boundary of a binary mask.
+    Works for 2D or 3D.
+    """
+    mask = mask.astype(bool)
+    if mask.ndim not in (2, 3):
+        raise ValueError(f"mask must be 2D or 3D, got {mask.ndim}D")
+
+    # binary erosion (connectivity-1 structure)
+    structure = np.ones((3,) * mask.ndim, dtype=bool)
+    er = binary_erosion(mask, structure=structure, border_value=0)
+    surf = mask & (~er)
+    return surf
+
+def _directed_surface_distances(surf_a: np.ndarray, mask_b: np.ndarray, spacing=None) -> np.ndarray:
+    """
+    For each surface voxel in A, compute distance to nearest voxel of B (actually to B's surface/fg).
+    Uses distance transform of ~B (distance to B).
+    Returns array of distances at A-surface locations.
+    """
+    mask_b = mask_b.astype(bool)
+    # distance_transform_edt computes distance to nearest zero; so use ~mask_b
+    dt = distance_transform_edt(~mask_b, sampling=spacing)
+    return dt[surf_a]
+
+def hausdorff_distance(mask_pred: np.ndarray, mask_true: np.ndarray, spacing=None) -> float:
+    """
+    95th-percentile Hausdorff distance (HD95), symmetric.
+    """
+    if mask_pred.shape != mask_true.shape:
+        raise ValueError("mask_pred and mask_true must have same shape")
+
+    pred = mask_pred.astype(bool)
+    true = mask_true.astype(bool)
+
+    pred_any = pred.any()
+    true_any = true.any()
+    if not pred_any and not true_any:
+        return 0.0
+    if pred_any != true_any:
+        return float("inf")
+
+    surf_p = _surface(pred)
+    surf_t = _surface(true)
+
+    if not surf_p.any():
+        surf_p = pred
+    if not surf_t.any():
+        surf_t = true
+
+    d_pt = _directed_surface_distances(surf_p, true, spacing=spacing)
+    d_tp = _directed_surface_distances(surf_t, pred, spacing=spacing)
+
+    # HD95 = max(95th percentile of each directed distance set)
+    return float(max(np.percentile(d_pt, 95), np.percentile(d_tp, 95)))
+
+def hd95_function(mask_pred, mask_true, spacing=(0.5, 0.5, 1.0)):
+    hd95_list = []
+    mask_pred = mask_pred.squeeze(1).detach().cpu().numpy()
+    mask_pred[mask_pred > 0.5] = 1
+    mask_pred[mask_pred <=0.5] = 0
+    mask_true = mask_true.squeeze(1).detach().cpu().numpy()
+
+
+    for i in range(mask_pred.shape[0]):
+        hd95 = hausdorff_distance(mask_pred[i], mask_true[i], spacing=spacing)
+        hd95_list.append(hd95)
+    return torch.tensor(hd95_list)

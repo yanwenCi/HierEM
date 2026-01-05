@@ -405,7 +405,8 @@ class HierEMTrainer:
                     res = self.validate(test_loader, early_stop=True)
                     if res["dice_mean"] > best_dice:
                         best_dice = res["dice_mean"]
-                        self.save_checkpoint(f"checkpoints/EM_multi_{t+1}_iter.pth")
+                        save_p = f"{args.ckpt}/{args.name}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
+                        self.save_checkpoint(save_p)
             logs["theta_loss"].append(theta_loss)
 
    
@@ -416,11 +417,12 @@ class HierEMTrainer:
             phi_loss = self.update_phi_lbfgs(TP, P, TN, N)
             logs["phi_loss"].append(phi_loss)
 
-            print(f"[EM {t+1}/{self.cfg.em_iters}] theta_loss={theta_loss:.4f}  phi_loss={phi_loss:.2f}")
+            print(f"[OuterEM {t+1}/{self.cfg.em_iters}] theta_loss={theta_loss:.4f}  phi_loss={phi_loss:.2f}")
             if self.test_interval > 0:
                 if (t+1) % self.test_interval == 0:
                     res = self.validate(test_loader) 
-                    self.save_checkpoint(f"checkpoints/EM_multi_{t+1}.pth")
+                    save_p = f"{args.ckpt}/{args.name}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
+                    self.save_checkpoint(save_p)
 
         return logs
     
@@ -435,7 +437,7 @@ class HierEMTrainer:
         print_validation_report(res)
         return res
     
-    def test(self, test_loader, save_logs: bool = False):
+    def test(self, test_loader, save_logs):
         res = validate_hier_em(self.net, test_loader, device=self.device, uncertainty_mode="entropy", early_stop=False, save_logs=save_logs)
         print_validation_report(res)
         return res
@@ -445,6 +447,7 @@ def parse_args():
 
     parser.add_argument("--data_path", type=str, default=None)
     parser.add_argument("--data_path_test", type=str, default=None)
+    parser.add_argument("--test_loso", action="store_true")
     parser.add_argument("--phase", type=str, required=True)
     parser.add_argument("--test_interval", type=int, default=1)
     parser.add_argument("--epochs", type=int, default=20)
@@ -456,17 +459,21 @@ def parse_args():
     parser.add_argument("--in_channels", type=int, default=3)
     parser.add_argument("--lambda_bce", type=float, default=0.5)
     parser.add_argument("--em_outer_iters", type=int, default=5)
-    parser.add_argument("--ckpt", type=str, default="multiset_EM.pth")
+    parser.add_argument("--ckpt", type=str, default="checkpoints")
+    parser.add_argument("--name", type=str, default="multiset_EM")
     parser.add_argument("--gpu", type=str, default="0")
     parser.add_argument("--loss_fn", type=str, default="dice")
     return parser.parse_args()
 
 def test(args):
-    
+    if args.test_loso:
+        phase = "loso"
+    else:
+        phase = "test"
     test_path=args.data_path_test if args.data_path_test is not None else args.data_path
     test_ds = HierEMDataset(
         data_path=test_path,
-        phase="test",
+        phase=phase,
         transform=make_val_transform_3d(),
         mimic_R=False,
         mask_reduce="reader",      # or "vote"
@@ -487,7 +494,7 @@ def test(args):
 
     # load checkpoint 
     cfg = EMConfig(em_iters=args.em_outer_iters, theta_epochs_per_em=args.theta_epochs, phi_lbfgs_steps=args.phi_steps, lr_theta=args.lr)
-    ckpt = torch.load(args.ckpt, map_location=device, weights_only=True)   # <-- no weights_only
+    ckpt = torch.load(os.path.join(args.ckpt), map_location=device, weights_only=True)   # <-- no weights_only
     phi_sd = ckpt["phi"]                                # state_dict
 
     # build the same phi module as training
@@ -509,11 +516,12 @@ def test(args):
     )
 
    
-    res = trainer.test(test_loader, save_logs=True)
+    res = trainer.test(test_loader, save_logs=args.ckpt.split('/')[-1].split('.')[0]+phase)
 
     
 def main(args):
-    
+    if not os.path.exists(args.ckpt):  
+        os.makedirs(args.ckpt)
     # Datasets
     train_ds = HierEMDataset(
     data_path=args.data_path,
