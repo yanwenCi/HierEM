@@ -471,6 +471,7 @@ def test(args):
     else:
         phase = "test"
     test_path=args.data_path_test if args.data_path_test is not None else args.data_path
+    print(test_path)
     test_ds = HierEMDataset(
         data_path=test_path,
         phase=phase,
