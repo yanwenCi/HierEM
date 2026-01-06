@@ -1,6 +1,6 @@
 #$ -S /bin/bash
 #$ -j y
-#$ -N em3
+#$ -N em0
 #$ -l tmem=32G
 #$ -l gpu=1,gpu_type=!(gtx1080|gtx1080ti|rtx2080ti|titanxp|titanx)
 #$ -l h_vmem=32G
@@ -13,4 +13,4 @@ conda activate ../env
 
 export PYTHONUNBUFFERED=1
 
-python run_EM_seg_multiset.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --phase train --ckpt checkpoints/multiEM_loso3.pth
+python run_EM_seg_multiset.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --phase train --ckpt checkpoints/multiEM_loso0.pth

@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+import math
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -121,13 +122,27 @@ def ece_finalize(conf_sum: torch.Tensor, acc_sum: torch.Tensor, cnt_sum: torch.T
 
 @dataclass
 class ScalarAverager:
-    total: float = 0.0
-    n: int = 0
+    def __init__(self):
+        self.total = 0.0
+        self.sum_sq = 0.0
+        self.n = 0
+
     def update(self, v: float, count: int = 1):
-        self.total += float(v) * count
-        self.n += int(count)
+        v = float(v)
+        c = int(count)
+        self.total += v * c
+        self.sum_sq += (v * v) * c
+        self.n += c
+
     def mean(self) -> float:
         return self.total / max(self.n, 1)
+
+    def std(self, ddof: int = 1) -> float:
+        if self.n <= ddof:
+            return 0.0
+        mean = self.mean()
+        var = (self.sum_sq - self.n * mean * mean) / (self.n - ddof)  # ddof=1 => sample std
+        return math.sqrt(max(var, 0.0))
 
 @dataclass
 class CountAverager:
