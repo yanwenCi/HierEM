@@ -405,7 +405,7 @@ class HierEMTrainer:
                     res = self.validate(test_loader, early_stop=True)
                     if res["dice_mean"] > best_dice:
                         best_dice = res["dice_mean"]
-                        save_p = f"{args.ckpt}/{args.name}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
+                        save_p = f"{args.ckpt.replace('.pth', '_{t+1}_iter.pth')}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
                         self.save_checkpoint(save_p)
             logs["theta_loss"].append(theta_loss)
 
@@ -421,7 +421,7 @@ class HierEMTrainer:
             if self.test_interval > 0:
                 if (t+1) % self.test_interval == 0:
                     res = self.validate(test_loader) 
-                    save_p = f"{args.ckpt}/{args.name}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
+                    save_p = f"{args.ckpt}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
                     self.save_checkpoint(save_p)
 
         return logs

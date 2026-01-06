@@ -13,4 +13,4 @@ conda activate ../env
 
 export PYTHONUNBUFFERED=1
 
-python run_EM_seg_multiset.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --phase train --ckpt checkpoints/multiEM_loso1.pth
+python run_EM_seg_multiset.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --phase train --ckpt multiEM_loso1
