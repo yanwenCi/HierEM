@@ -4,7 +4,7 @@
 #$ -l tmem=32G
 #$ -l gpu=1,gpu_type=!(gtx1080|gtx1080ti|rtx2080ti|titanxp|titanx)
 #$ -l h_vmem=32G
-#$ -l h_rt=50:00:00
+#$ -l h_rt=5:00:00
 #$ -wd /cluster/project7/longitude/HierEM
 #$ -o /cluster/project7/longitude/HierEM/logs/$JOB_NAME.$JOB_ID.log
 

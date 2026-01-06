@@ -102,7 +102,7 @@ def hausdorff_distance(mask_pred: np.ndarray, mask_true: np.ndarray, spacing=Non
     if not pred_any and not true_any:
         return 0.0
     if pred_any != true_any:
-        return float("inf")
+        return 40#float("inf")
 
     surf_p = _surface(pred)
     surf_t = _surface(true)
