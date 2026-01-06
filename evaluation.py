@@ -388,12 +388,16 @@ def validate_hier_em(
     out = {
         "thr": thr,
         "dice_mean": dice_avg.mean(),
+        "dice_std": dice_avg.std(),
         "iou_mean": iou_avg.mean(),
+        "iou_std": iou_avg.std(),
         "prec": counts.precision(),
         "sens": counts.sensitivity(),
         "spec": counts.specificity(),
         "brier": brier_avg.mean(),
+        "brier_std": brier_avg.std(),
         "hd95": hd95_avg.mean(),
+        "hd95_std": hd95_avg.std(),
         "ece": ece,
         "uncertainty_error_corr": corr,
         "risk_coverage": {
@@ -426,7 +430,8 @@ def validate_hier_em(
 
 def print_validation_report(res: Dict):
     print(f"Threshold: {res['thr']}")
-    print(f"Dice(mean): {res['dice_mean']:.4f}   IoU(mean): {res['iou_mean']:.4f}  HD95: {res['hd95']:.4f}")
+    print(f"Dice(mean): {res['dice_mean']:.4f}   IoU(mean): {res['iou_mean']:.4f}  HD95(mean): {res['hd95']:.4f}")
+    print(f"Dice(std): {res['dice_std']:.4f}   IoU(std): {res['iou_std']:.4f}  HD95(std): {res['hd95_std']:.4f}")
     print(f"Sens: {res['sens']:.4f}   Spec: {res['spec']:.4f}  Prec: {res['prec']:.4f}")
     print(f"Brier: {res['brier']:.6f}  ECE: {res['ece']:.6f}  Unc-Err Corr: {res['uncertainty_error_corr']:.4f}")
     print("Risk–Coverage (Dice on retained voxels):")
