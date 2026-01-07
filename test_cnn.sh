@@ -9,18 +9,19 @@
 #$ -o /cluster/project7/longitude/HierEM/logs/$JOB_NAME.$JOB_ID.log
 
 hostname
+source ~/miniconda3/etc/profile.d/conda.sh
 conda activate ../env
 
 export PYTHONUNBUFFERED=1
 
-python run_CNN_seg.py --batch_size 12 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
 
-python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
 
 python run_CNN_seg.py --batch_size 12 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
 
-python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
 
-python run_CNN_seg.py --batch_size 12 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth
 
-python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth

@@ -266,7 +266,7 @@ if __name__ == "__main__":
         mask_reduce="reader",      # or "vote"
         reader_index=0,
         )
-
+        print(f"Testing path {val_path}, including cases: {len(val_ds)}")
         val_loader = DataLoader(
         val_ds,
         batch_size=args.batch_size,

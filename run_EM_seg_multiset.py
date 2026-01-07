@@ -532,7 +532,7 @@ def main(args):
     mask_reduce="reader",      # or "vote"
     reader_index=0,
     )
-
+    print(f"Training cases: {len(train_ds)}")
     val_path=args.data_path_test if args.data_path_test is not None else args.data_path
     val_ds = HierEMDataset(
         data_path=val_path,
@@ -542,7 +542,7 @@ def main(args):
         mask_reduce="reader",      # or "vote"
     reader_index=0,
     )
-
+    print(f"Validation cases: {len(val_ds)}")
     train_loader = DataLoader(
         train_ds,
         batch_size=args.batch_size,
