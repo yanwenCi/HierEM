@@ -8,7 +8,7 @@ from dataloaders import MultiReaderDataset
 import cv2
 import numpy as np
 from utils import get_unet
-
+from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val_transform_3d
 
 # ===========================
 # Model
@@ -249,7 +249,8 @@ def parse_args():
 
     parser.add_argument("--data_path", type=str, required=True)
     parser.add_argument("--phase", type=str, required=True)
-
+    parser.add_argument("--data_path_test", type=str, default=None)
+    parser.add_argument("--test_loso", action="store_true")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch_size", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-2)
@@ -409,29 +410,46 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Datasets
-    train_ds = MultiReaderDataset(args.data_path, 'train', mimic_R=True)
-    val_ds = MultiReaderDataset(args.data_path, 'val', mimic_R=True)
+    train_ds = HierEMDataset(
+    data_path=args.data_path,
+    phase="train",
+    transform=make_train_transform_3d(),
+    mimic_R=False,
+    mask_reduce="reader",      # or "vote"
+    reader_index=0,
+    )
+    if args.test_loso:
+        phase = "loso"
+    else:
+        phase = "test"
+    val_path=args.data_path_test if args.data_path_test is not None else args.data_path
+    val_ds = HierEMDataset(
+        data_path=val_path,
+        phase=phase,
+        transform=make_val_transform_3d(),
+        mimic_R=False,
+        mask_reduce="reader",      # or "vote"
+    reader_index=0,
+    )
 
     train_loader = DataLoader(
         train_ds,
         batch_size=args.batch_size,
         shuffle=True,
-        num_workers=4,
+        num_workers=1,
         pin_memory=True,
     )
+
     val_loader = DataLoader(
         val_ds,
-        batch_size=1,
+        batch_size=args.batch_size,
         shuffle=False,
-        num_workers=2,
+        num_workers=1,
         pin_memory=True,
     )
 
-    # Inspect one sample to know num_readers
-    sample_img, sample_masks = train_ds[0]
-    # sample_masks: (R, H, W, D)
-    num_readers = sample_masks.shape[0]
-
+    num_readers = 1
+    
     # Model
     model = get_unet(
         spatial_dims=args.spatial_dims,
@@ -457,9 +475,9 @@ def main():
             model.train()
             running_train_loss = 0.0
 
-            for images, masks in train_loader:
-                images = images.to(device)
-                masks = masks.to(device)
+            for batch in train_loader:
+                images = batch["image"].to(device)  # (B,C,...)
+                masks = batch["mask"].to(device)    # (B,R,...)
 
                 if images.dim() == 3:
                     images = images.unsqueeze(0)
@@ -504,9 +522,9 @@ def main():
             model.eval()
             running_val_loss = 0.0
             with torch.no_grad():
-                for images, masks in val_loader:
-                    images = images.to(device)
-                    masks = masks.to(device)
+                for batch in val_loader:
+                    images = batch["image"].to(device)
+                    masks = batch["mask"].to(device)
 
                     if images.dim() == 3:
                         images = images.unsqueeze(0)

@@ -132,6 +132,7 @@ class MultiReaderDataset(Dataset):
         self.phase = phase
         self.transform = transform
         self.files = open(os.path.join(data_path, f'{phase}.txt'), 'r').readlines()
+
         self.mimic_R = mimic_R
     
     def __len__(self):
@@ -153,7 +154,9 @@ class MultiReaderDataset(Dataset):
             raise ValueError(f"Unsupported image format: {img_path}")
 
     def __getitem__(self, idx):
-        img_paths = [self.files[idx].split(' ')[i] for i in range(3)]
+        parts = self.files[idx].split(' ')
+        parts = [p for p in parts if p != '']
+        img_paths = parts[:3]
         mask_path = self.files[idx].strip().split(' ')[-1]
 
         images = [self._load_image(img_path, add_channel=True) for img_path in img_paths]
