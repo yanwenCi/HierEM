@@ -207,7 +207,7 @@ class HierEMDataset(Dataset):
 
         # reduce to a single observed label Y (shape [1,...])
         y_np = self._reduce_to_single_mask(masks_np)
-        y = torch.from_numpy(y_np).float()
+        y = torch.from_numpy(y_np).to(torch.float32)  # [1,...], long tensor
 
         # transform (must keep alignment of image + mask)
         if self.transform is not None:

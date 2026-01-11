@@ -1,0 +1,30 @@
+#$ -S /bin/bash
+#$ -j y
+#$ -N bstestmix
+#$ -l tmem=8G
+#$ -l gpu=true,gpu_type=(rtx4070ti|titan|a6000|rtx4090|rtx8000|a100_80)
+#$ -l h_rt=1:00:00
+#$ -wd /cluster/project7/longitude/HierEM
+#$ -o /cluster/project7/longitude/HierEM/logs/$JOB_NAME.$JOB_ID.log
+
+hostname
+nvidia-smi
+
+echo "Selected GPU $GPU_ID"
+
+source /share/apps/source_files/cuda/cuda-11.8.source
+source ~/miniconda3/etc/profile.d/conda.sh
+conda activate ../env
+
+
+#python run_BS_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --ckpt checkpoints/BS_loso0.pth
+
+#python run_BS_seg.py --batch_size 12 --phase test --test_loso  --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/BS_loso2.pth
+
+python run_BS_seg.py --batch_size 4 --phase test  --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --ckpt checkpoints/BS_mixed.pth
+
+#python run_BS_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/BS_loso3.pth
+
+#python run_BS_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/BS_loso1.pth
+
+#python run_BS_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/BS_loso1.pth

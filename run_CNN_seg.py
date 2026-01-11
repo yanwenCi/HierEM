@@ -9,53 +9,7 @@ from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val
 from utils import dice_ce_loss, dice_loss
 import cv2
 import numpy as np
-from utils import get_unet
-
-
-# ===========================
-# Model
-# ===========================
-
-
-
-# ===========================
-# Loss
-# ===========================
-class SoftDiceBCELoss(nn.Module):
-    """
-    Dice + BCE with soft labels.
-    preds: (B,1,...), in (0,1)
-    targets: (B,1,...), in [0,1]
-    """
-
-    def __init__(self, lambda_bce=0.5, smooth=1e-6):
-        super().__init__()
-        self.lambda_bce = lambda_bce
-        self.smooth = smooth
-        self.bce = nn.BCELoss()
-
-    def forward(self, preds, targets):
-        # preds, targets: (B,1, *spatial)
-        assert preds.shape == targets.shape, "Mismatch shapes for preds/targets."
-
-        B = preds.shape[0]
-        # flatten spatial dims
-        preds_flat = preds.view(B, 1, -1)
-        targets_flat = targets.view(B, 1, -1)
-
-        intersection = (preds_flat * targets_flat).sum(-1)
-        sum_p = preds_flat.sum(-1)
-        sum_t = targets_flat.sum(-1)
-
-        dice = (2.0 * intersection + self.smooth) / (sum_p + sum_t + self.smooth)
-        dice_loss = 1.0 - dice.mean()
-        # print(preds.max(), preds.min(), targets.max(), targets.min())
-        if self.lambda_bce > 0:
-            bce_loss = self.bce(preds, targets)
-        else:
-            bce_loss = 0.0
-        return dice_loss + self.lambda_bce * bce_loss
-
+from utils import get_unet, SoftDiceBCELoss
 
 
 # ===========================
@@ -248,7 +202,7 @@ def test(args, ckpt, val_loader, save_logs):
 
 if __name__ == "__main__":
     args = parse_args()
-    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
+    
     if args.phase == "train":
         main(args)
     elif args.phase == "test":

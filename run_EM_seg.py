@@ -7,53 +7,8 @@ from torch.utils.data import Dataset, DataLoader
 from dataloaders import MultiReaderDataset
 import cv2
 import numpy as np
-from utils import get_unet
+from utils import get_unet, sigmoid_ramp, SoftDiceBCELoss
 from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val_transform_3d
-
-# ===========================
-# Model
-# ===========================
-
-
-
-# ===========================
-# Loss
-# ===========================
-class SoftDiceBCELoss(nn.Module):
-    """
-    Dice + BCE with soft labels.
-    preds: (B,1,...), in (0,1)
-    targets: (B,1,...), in [0,1]
-    """
-
-    def __init__(self, lambda_bce=0.5, smooth=1e-6):
-        super().__init__()
-        self.lambda_bce = lambda_bce
-        self.smooth = smooth
-        self.bce = nn.BCELoss()
-
-    def forward(self, preds, targets):
-        # preds, targets: (B,1, *spatial)
-        assert preds.shape == targets.shape, "Mismatch shapes for preds/targets."
-
-        B = preds.shape[0]
-        # flatten spatial dims
-        preds_flat = preds.view(B, 1, -1)
-        targets_flat = targets.view(B, 1, -1)
-
-        intersection = (preds_flat * targets_flat).sum(-1)
-        sum_p = preds_flat.sum(-1)
-        sum_t = targets_flat.sum(-1)
-
-        dice = (2.0 * intersection + self.smooth) / (sum_p + sum_t + self.smooth)
-        dice_loss = 1.0 - dice.mean()
-        # print(preds.max(), preds.min(), targets.max(), targets.min())
-        if self.lambda_bce > 0:
-            bce_loss = self.bce(preds, targets)
-        else:
-            bce_loss = 0.0
-        return dice_loss + self.lambda_bce * bce_loss
-
 
 # ===========================
 # Deep-EM core
@@ -177,68 +132,62 @@ def compute_q_from_readers_and_net_probs(s,
 
 
 
-def update_reader_params_epoch(
-    sens, spec, q_batches, mask_batches, eps=1e-6
+@torch.no_grad()
+def update_reader_params_epoch_streaming(
+    model,
+    loader,
+    sens: torch.Tensor,   # (R,)
+    spec: torch.Tensor,   # (R,)
+    device: torch.device,
+    eps: float = 1e-8,
 ):
-    """
-    Given lists of (q, masks) from an epoch,
-    update reader sensitivities/specificities using expected counts.
+    model.eval()
 
-    q_batches: list of q tensors, each shape (B,1,*)
-    mask_batches: list of masks tensors, each shape (B,R,*)
-    """
-    # accumulate on CPU for stability
-    # convert to numpy (or keep as torch CPU tensors)
-    with torch.no_grad():
-        # initialize sums
-        sum_TP = None
-        sum_TN = None
-        sum_P = 0.0
-        sum_N = 0.0
-        R = sens.shape[0]
+    # Accumulate per-reader expected counts on GPU (small tensors)
+    R = sens.numel()
+    TP = torch.zeros(R, device=device, dtype=torch.float64)
+    FN = torch.zeros(R, device=device, dtype=torch.float64)
+    TN = torch.zeros(R, device=device, dtype=torch.float64)
+    FP = torch.zeros(R, device=device, dtype=torch.float64)
 
-        for q, masks in zip(q_batches, mask_batches):
-            # q: (B,1,*), masks: (B,R,*)
-            q_cpu = q.detach().cpu()
-            masks_cpu = masks.detach().cpu()
+    for batch in loader:
+        images = batch["image"].to(device, non_blocking=True)  # (B,C,...) or (C,...)
+        masks  = batch["mask"].to(device, non_blocking=True)   # (B,R,...) or (R,...)
 
-            B = q_cpu.shape[0]
-            spatial = q_cpu.shape[2:]
-            V = int(torch.tensor(spatial).prod().item())
+        if images.dim() == 3:  # (C,H,W) -> (1,C,H,W)
+            images = images.unsqueeze(0)
+        if masks.dim() == 3:   # (R,H,W) -> (1,R,H,W)
+            masks = masks.unsqueeze(0)
 
-            # reshape
-            q_flat = q_cpu.view(B, 1, V)         # (B,1,V)
-            Y_flat = masks_cpu.view(B, R, V)     # (B,R,V)
+        logits = model(images)
+        s = torch.sigmoid(logits)
 
-            # sum over batch and spatial
-            # expected positives P = sum_i q_i
-            P = q_flat.sum()
-            N = (1.0 - q_flat).sum()
+        # q: voxelwise posterior of latent mask
+        q = compute_q_from_readers_and_net_probs(s, masks, sens, spec)
+        # expected shape either (B,1,...) or (B,...)
+        if q.dim() == masks.dim() - 1:
+            q = q.unsqueeze(1)            # -> (B,1,...)
+        if q.size(1) != 1:
+            raise ValueError(f"Expected q to have channel=1, got shape {tuple(q.shape)}")
 
-            # expected TP for each reader r: sum_i q_i Y_{ir}
-            # (B,R,V)
-            TP = (q_flat * Y_flat).sum(dim=(0, 2))  # (R,)
-            TN = ((1.0 - q_flat) * (1.0 - Y_flat)).sum(dim=(0, 2))  # (R,)
+        # y: (B,R,...) in {0,1}
+        y = masks.to(torch.float32)
 
-            if sum_TP is None:
-                sum_TP = TP
-                sum_TN = TN
-            else:
-                sum_TP += TP
-                sum_TN += TN
+        # Broadcast q over readers: (B,1,...) -> (B,R,...)
+        qR = q.expand(y.shape[0], y.shape[1], *y.shape[2:])
 
-            sum_P += P
-            sum_N += N
+        # Sum over all dims except reader dim=1
+        sum_dims = tuple(d for d in range(y.dim()) if d != 1)
 
-        # compute new params
-        sens_new = sum_TP / (sum_P + eps)
-        spec_new = sum_TN / (sum_N + eps)
+        TP += (qR * y).sum(dim=sum_dims)
+        FN += (qR * (1.0 - y)).sum(dim=sum_dims)
+        TN += ((1.0 - qR) * (1.0 - y)).sum(dim=sum_dims)
+        FP += ((1.0 - qR) * y).sum(dim=sum_dims)
 
-        # clamp
-        sens_new = torch.clamp(sens_new, 1e-3, 1.0 - 1e-3)
-        spec_new = torch.clamp(spec_new, 1e-3, 1.0 - 1e-3)
+    sens_new = (TP / (TP + FN + eps)).to(dtype=torch.float32)
+    spec_new = (TN / (TN + FP + eps)).to(dtype=torch.float32)
 
-        return sens_new, spec_new
+    return sens_new, spec_new
 
 
 # ===========================
@@ -252,6 +201,7 @@ def parse_args():
     parser.add_argument("--data_path_test", type=str, default=None)
     parser.add_argument("--test_loso", action="store_true")
     parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--test_epoch", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=2)
     parser.add_argument("--lr", type=float, default=1e-2)
     parser.add_argument("--spatial_dims", type=int, default=3)  # 2 or 3
@@ -262,151 +212,9 @@ def parse_args():
     parser.add_argument("--gpu", type=str, default="0")
     return parser.parse_args()
 
-
-# def main():
-#     args = parse_args()
-#     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-#     # Datasets
-#     train_ds = MultiReaderDataset(args.data_path, 'train', mimic_R=True)
-#     val_ds = MultiReaderDataset(args.data_path, 'val', mimic_R=True)
-
-#     train_loader = DataLoader(
-#         train_ds,
-#         batch_size=args.batch_size,
-#         shuffle=True,
-#         num_workers=4,
-#         pin_memory=True,
-#     )
-#     val_loader = DataLoader(
-#         val_ds,
-#         batch_size=1,
-#         shuffle=False,
-#         num_workers=2,
-#         pin_memory=True,
-#     )
-
-#     # Inspect one sample to know num_readers
-#     sample_img, sample_masks = train_ds[0]
-#     # sample_masks: (R, H, W, D)
-#     num_readers = sample_masks.shape[0]
-
-#     # Model
-#     model = get_unet(
-#         spatial_dims=args.spatial_dims,
-#         in_channels=args.in_channels,
-#         out_channels=1,  # one channel: p(Z=1|X)
-#     ).to(device)
-
-#     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
-#     criterion = SoftDiceBCELoss(lambda_bce=args.lambda_bce)
-#     validation_criterion = SoftDiceBCELoss(lambda_bce=0.0)
-#     # Initialise reader parameters
-#     sens, spec = init_reader_params(num_readers)
-
-#     best_val_loss = float("inf")
-
-    # # Outer EM iterations (on top of normal epochs)
-    # for em_iter in range(args.em_outer_iters):
-    #     print(f"==== EM outer iteration {em_iter+1}/{args.em_outer_iters} ====")
-
-    #     for epoch in range(1, args.epochs + 1):
-    #         model.train()
-    #         running_train_loss = 0.0
-
-    #         # store q and masks to update reader params at end of epoch
-    #         q_batches = []
-    #         mask_batches = []
-
-    #         for images, masks in train_loader:
-    #             images = images.to(device)  # (B,C,...)
-    #             masks = masks.to(device)    # (B,R,...)
-
-    #             # ensure images have shape (B,C,...) and masks (B,R,...)
-    #             if images.dim() == 3:  # (C,H,W) -> (B=1,C,H,W)
-    #                 images = images.unsqueeze(0)
-    #             if masks.dim() == 3:   # (R,H,W) -> (B=1,R,H,W)
-    #                 masks = masks.unsqueeze(0)
-
-    #             optimizer.zero_grad()
-
-    #             logits = model(images)   # (B,1,...)
-    #             s = torch.sigmoid(logits)
-
-    #             # Compute q = p(Z=1 | X,Y)
-    #             q = compute_q_from_readers_and_net_probs(s, masks, sens, spec)
-    #             # q = compute_q_from_readers_only(masks, sens, spec)
-    #             # q=torch.mean(masks,dim=1,keepdim=True)
-    #             # Loss: network tries to match q
-    #             # print(s.shape, q.shape, np.unique(s.cpu().detach().numpy()), np.unique(q.cpu().detach().numpy()))
-    #             # print(s.shape, masks[:,0:1,...].shape)
-                
-    #             loss = 0.1*criterion(s, q) + 0.9*criterion(s, masks[:,0:1,...])
-    #             loss.backward()
-    #             optimizer.step()
-
-    #             running_train_loss += loss.item() * images.size(0)
-
-    #             q_batches.append(q.detach())
-    #             mask_batches.append(masks.detach())
-
-    #         train_loss = running_train_loss / len(train_loader.dataset)
-
-    #         # Update reader params at end of epoch using all q + masks
-    #         if epoch % 1 == 0:
-    #             cv2.imwrite('s.png', np.concatenate([s[0,0,:,:,32].detach().cpu().numpy()*255,q[0,0,:,:,32].detach().cpu().numpy()*255],axis=1))
-        
-    #             sens, spec = update_reader_params_epoch(sens, spec, q_batches, mask_batches)
-
-    #         # Validation (just compare to simple mean of readers or q? Here use q from readers only)
-    #         model.eval()
-    #         running_val_loss = 0.0
-    #         with torch.no_grad():
-    #             for images, masks in val_loader:
-    #                 images = images.to(device)
-    #                 masks = masks.to(device)
-
-    #                 if images.dim() == 3:
-    #                     images = images.unsqueeze(0)
-    #                 if masks.dim() == 3:
-    #                     masks = masks.unsqueeze(0)
-
-    #                 logits = model(images)
-    #                 s = torch.sigmoid(logits)
-
-    #                 # for validation loss, we can use EM posterior with current sens/spec
-    #                 # q_val = compute_q_from_readers_and_net_probs(s, masks, sens, spec)
-    #                 val_loss = validation_criterion(s, masks[:,0:1,...])
-    #                 running_val_loss += val_loss.item() * images.size(0)
-
-    #         val_loss = running_val_loss / len(val_loader.dataset)
-
-    #         print(
-    #             f"[EM {em_iter+1}/{args.em_outer_iters}] "
-    #             f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | "
-    #             f"sens={sens.numpy()} | spec={spec.numpy()}"
-    #         )
-
-    #         # Save best
-    #         if val_loss < best_val_loss:
-    #             best_val_loss = val_loss
-    #             torch.save(
-    #                 {
-    #                     "epoch": epoch,
-    #                     "em_iter": em_iter,
-    #                     "model_state_dict": model.state_dict(),
-    #                     "optimizer_state_dict": optimizer.state_dict(),
-    #                     "sens": sens,
-    #                     "spec": spec,
-    #                     "val_loss": val_loss,
-    #                 },
-    #                 args.ckpt,
-    #             )
-    #             print(f"  -> New best model saved to {args.ckpt}")
-
 def main():
     args = parse_args()
-    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
+    # os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Datasets
@@ -475,10 +283,9 @@ def main():
             model.train()
             running_train_loss = 0.0
 
-            for batch in train_loader:
+            for i, batch in enumerate(train_loader):
                 images = batch["image"].to(device)  # (B,C,...)
                 masks = batch["mask"].to(device)    # (B,R,...)
-
                 if images.dim() == 3:
                     images = images.unsqueeze(0)
                 if masks.dim() == 3:
@@ -494,61 +301,63 @@ def main():
                 q = compute_q_from_readers_only(masks, sens, spec)
 
                 # mixed loss: EM soft label + reader 0
-                loss = 0.1*criterion(s, q) + 0.9 * criterion(s, masks[:, 0:1, ...])
+                eta = sigmoid_ramp(epoch, args.epochs + 1)  # e.g. ramp 0->0.5
+                loss = eta*criterion(s, q) + (1-eta)* criterion(s, masks[:, 0:1, ...])
                 loss.backward()
                 optimizer.step()
 
-                running_train_loss += loss.item() * images.size(0)
+                running_train_loss += loss.item() 
 
             train_loss = running_train_loss / len(train_loader.dataset)
 
             # Optional: visualise one slice
             # (here just using last batch s,q for brevity)
-            cv2.imwrite(
-                "s.png",
-                np.concatenate(
-                    [
-                        s[0, 0, :, :, 32].detach().cpu().numpy() * 255,
-                        q[0, 0, :, :, 32].detach().cpu().numpy() * 255,
-                    ],
-                    axis=1,
-                ),
-            )
+            # cv2.imwrite(
+            #     "s.png",
+            #     np.concatenate(
+            #         [
+            #             s[0, 0, :, :, 32].detach().cpu().numpy() * 255,
+            #             q[0, 0, :, :, 32].detach().cpu().numpy() * 255,
+            #         ],
+            #         axis=1,
+            #     ),
+            # )
 
 
             # --------------------------
             # Validation (net only)
             # --------------------------
-            model.eval()
-            running_val_loss = 0.0
-            with torch.no_grad():
-                for batch in val_loader:
-                    images = batch["image"].to(device)
-                    masks = batch["mask"].to(device)
+            if epoch % args.test_epoch== 0:
+                model.eval()
+                running_val_loss = 0.0
+                with torch.no_grad():
+                    for batch in val_loader:
+                        images = batch["image"].to(device)
+                        masks = batch["mask"].to(device)
 
-                    if images.dim() == 3:
-                        images = images.unsqueeze(0)
-                    if masks.dim() == 3:
-                        masks = masks.unsqueeze(0)
+                        if images.dim() == 3:
+                            images = images.unsqueeze(0)
+                        if masks.dim() == 3:
+                            masks = masks.unsqueeze(0)
 
-                    logits = model(images)
-                    s = torch.sigmoid(logits)
+                        logits = model(images)
+                        s = torch.sigmoid(logits)
 
-                    # you chose to validate vs reader 0 only
-                    val_loss = validation_criterion(s, masks[:, 0:1, ...])
-                    running_val_loss += val_loss.item() * images.size(0)
+                        # you chose to validate vs reader 0 only
+                        val_loss = validation_criterion(s, masks[:, 0:1, ...])
+                        running_val_loss += val_loss.item() * images.size(0)
 
-            val_loss = running_val_loss / len(val_loader.dataset)
+                val_loss = running_val_loss / len(val_loader.dataset)
 
-            print(
+                print(
                 f"[EM {em_iter + 1}/{args.em_outer_iters}] "
                 f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | "
                 f"sens={sens.numpy()} | spec={spec.numpy()}"
-            )
+                )
 
-            if val_loss < best_val_loss:
-                best_val_loss = val_loss
-                torch.save(
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    torch.save(
                     {
                         "epoch": epoch,
                         "em_iter": em_iter,
@@ -559,8 +368,8 @@ def main():
                         "val_loss": val_loss,
                     },
                     args.ckpt,
-                )
-                print(f"  -> New best model saved to {args.ckpt}")
+                    )
+                    print(f"  -> New best model saved to {args.ckpt}")
 
         print(f"==== EM outer iteration {em_iter + 1}/{args.em_outer_iters} ====")
 
@@ -569,32 +378,15 @@ def main():
         #    (model is frozen here)
         # --------------------------------------------------
         model.eval()
-        q_batches = []
-        mask_batches = []
-
-        with torch.no_grad():
-            for images, masks in train_loader:
-                images = images.to(device)
-                masks = masks.to(device)  # (B,R,...)
-
-                if images.dim() == 3:
-                    images = images.unsqueeze(0)
-                if masks.dim() == 3:
-                    masks = masks.unsqueeze(0)
-
-                logits = model(images)
-                s = torch.sigmoid(logits)
-
-                # E-step: compute q with current sens/spec
-                q = compute_q_from_readers_and_net_probs(s, masks, sens, spec)
-                # or: q = compute_q_from_readers_only(masks, sens, spec)
-
-                q_batches.append(q.detach().cpu())
-                mask_batches.append(masks.detach().cpu())
-
-        # M-step: update reader parameters once per EM outer iteration
-        sens, spec = update_reader_params_epoch(sens, spec, q_batches, mask_batches)
-        print(f"  [EM {em_iter + 1}] updated sens={sens.numpy()} | spec={spec.numpy()}")
+        sens, spec = update_reader_params_epoch_streaming(
+            model,
+            train_loader,
+            sens,
+            spec,
+            device,
+        )
+        
+        print(f"  [EM {em_iter + 1}] updated sens={sens.cpu().numpy()} | spec={spec.cpu().numpy()}")
 
 if __name__ == "__main__":
     main()

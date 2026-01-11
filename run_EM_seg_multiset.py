@@ -420,7 +420,7 @@ class HierEMTrainer:
             print(f"[OuterEM {t+1}/{self.cfg.em_iters}] theta_loss={theta_loss:.4f}  phi_loss={phi_loss:.2f}")
             if self.test_interval > 0:
                 if (t+1) % self.test_interval == 0:
-                    res = self.validate(test_loader) 
+                    res = self.validate(test_loader, early_stop=True) 
                     save_p = f"{args.ckpt}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
                     self.save_checkpoint(save_p)
 
@@ -489,8 +489,8 @@ def test(args):
         test_ds,
         batch_size=args.batch_size,
         shuffle=False,
-        num_workers=1,
-        pin_memory=True,
+        num_workers=0,
+        pin_memory=False,
     )
 
     # load checkpoint 
@@ -591,7 +591,7 @@ if __name__ == "__main__":
     args = parse_args()
     for k, v in sorted(vars(args).items()):
         print(f"{k}: {v}")
-    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
+    # os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     if args.phase == "train":

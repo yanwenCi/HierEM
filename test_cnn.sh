@@ -9,12 +9,7 @@
 
 hostname
 nvidia-smi
-GPU_ID=$(nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv,noheader,nounits \
-  | awk -F',' '{gsub(/ /,"",$0); print $1,$2,$3}' \
-  | sort -k2,2n -k3,3n \
-  | head -n1 | awk '{print $1}')
 
-export CUDA_VISIBLE_DEVICES=$GPU_ID
 echo "Selected GPU $GPU_ID"
 
 source /share/apps/source_files/cuda/cuda-11.8.source
@@ -22,14 +17,14 @@ source ~/miniconda3/etc/profile.d/conda.sh
 conda activate ../env
 
 
-python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
+python run_CNN_seg.py --batch_size 4 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --ckpt checkpoints/CNN_mixed.pth
 
-#python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
+#python run_CNN_seg.py --batch_size 12 --phase test --test_loso  --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
 
-python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
+#python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
 
 #python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
 
-python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth
+#python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth
 
 #python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --ckpt checkpoints/CNN_loso1.pth

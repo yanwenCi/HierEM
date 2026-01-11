@@ -10,12 +10,12 @@
 hostname
 nvidia-smi
 
-GPU_ID=$(nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv,noheader,nounits \
-  | awk -F',' '{gsub(/ /,"",$0); print $1,$2,$3}' \
-  | sort -k2,2n -k3,3n \
-  | head -n1 | awk '{print $1}')
-
-export CUDA_VISIBLE_DEVICES=$GPU_ID
+# GPU_ID=$(nvidia-smi --query-gpu=index,memory.used,utilization.gpu --format=csv,noheader,nounits \
+#   | awk -F',' '{gsub(/ /,"",$0); print $1,$2,$3}' \
+#   | sort -k2,2n -k3,3n \
+#   | head -n1 | awk '{print $1}')
+# 
+#export CUDA_VISIBLE_DEVICES=$GPU_ID
 echo "Selected GPU $GPU_ID"
 
 source /share/apps/source_files/cuda/cuda-11.8.source

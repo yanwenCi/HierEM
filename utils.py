@@ -130,3 +130,43 @@ def hd95_function(mask_pred, mask_true, spacing=(0.5, 0.5, 1.0)):
         hd95 = hausdorff_distance(mask_pred[i], mask_true[i], spacing=spacing)
         hd95_list.append(hd95)
     return torch.tensor(hd95_list)
+
+
+class SoftDiceBCELoss(nn.Module):
+    """
+    Dice + BCE with soft labels.
+    preds: (B,1,...), in (0,1)
+    targets: (B,1,...), in [0,1]
+    """
+
+    def __init__(self, lambda_bce=0.5, smooth=1e-6, logits=False):
+        super().__init__()
+        self.lambda_bce = lambda_bce
+        self.smooth = smooth
+        self.logits = logits
+        self.bce = nn.BCEWithLogitsLoss() if logits else nn.BCELoss()
+
+    def forward(self, preds, targets):
+        # preds, targets: (B,1, *spatial)
+        assert preds.shape == targets.shape, "Mismatch shapes for preds/targets."
+
+        B = preds.shape[0]
+        # flatten spatial dims
+        if self.logits:
+            preds = torch.sigmoid(preds)
+        preds_flat = preds.view(B, 1, -1)
+        targets_flat = targets.view(B, 1, -1)
+
+        intersection = (preds_flat * targets_flat).sum(-1)
+        sum_p = preds_flat.sum(-1)
+        sum_t = targets_flat.sum(-1)
+
+        dice = (2.0 * intersection + self.smooth) / (sum_p + sum_t + self.smooth)
+        dice_loss = 1.0 - dice.mean()
+        # print(preds.max(), preds.min(), targets.max(), targets.min())
+        if self.lambda_bce > 0:
+            bce_loss = self.bce(preds, targets)
+            return dice_loss + self.lambda_bce * bce_loss
+        else:
+            return dice_loss 
+

@@ -9,53 +9,12 @@ from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val
 from utils import dice_ce_loss, dice_loss
 import cv2
 import numpy as np
-from utils import get_unet, sigmoid_ramp
+from utils import get_unet, sigmoid_ramp, SoftDiceBCELoss
 
 
 # ===========================
 # Model
 # ===========================
-
-
-
-# ===========================
-# Loss
-# ===========================
-class SoftDiceBCELoss(nn.Module):
-    """
-    Dice + BCE with soft labels.
-    preds: (B,1,...), in (0,1)
-    targets: (B,1,...), in [0,1]
-    """
-
-    def __init__(self, lambda_bce=0.5, smooth=1e-6):
-        super().__init__()
-        self.lambda_bce = lambda_bce
-        self.smooth = smooth
-        self.bce = nn.BCEWithLogitsLoss()
-
-    def forward(self, preds, targets):
-        # preds, targets: (B,1, *spatial)
-        assert preds.shape == targets.shape, "Mismatch shapes for preds/targets."
-
-        B = preds.shape[0]
-        # flatten spatial dims
-        preds_flat = preds.view(B, 1, -1)
-        targets_flat = targets.view(B, 1, -1)
-
-        intersection = (preds_flat * targets_flat).sum(-1)
-        sum_p = preds_flat.sum(-1)
-        sum_t = targets_flat.sum(-1)
-
-        dice = (2.0 * intersection + self.smooth) / (sum_p + sum_t + self.smooth)
-        dice_loss = 1.0 - dice.mean()
-        # print(preds.max(), preds.min(), targets.max(), targets.min())
-        if self.lambda_bce > 0:
-            bce_loss = self.bce(preds, targets)
-        else:
-            bce_loss = 0.0
-        return dice_loss + self.lambda_bce * bce_loss
-
 
 
 # ===========================
@@ -68,13 +27,13 @@ def parse_args():
     parser.add_argument("--data_path_test", type=str, default=None)
     parser.add_argument("--phase", type=str, required=True)
 
-    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--epochs", type=int, default=80)
     parser.add_argument("--epochs_test", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=8)
     parser.add_argument("--lr", type=float, default=1e-2)
     parser.add_argument("--spatial_dims", type=int, default=3)  # 2 or 3
     parser.add_argument("--in_channels", type=int, default=3)
-    parser.add_argument("--lambda_bce", type=float, default=0.5)
+    parser.add_argument("--lambda_bce", type=float, default=0)
     parser.add_argument("--em_outer_iters", type=int, default=3)
     parser.add_argument("--ckpt", type=str, default="checkpoints/CNN_seg.pth")
     parser.add_argument("--gpu", type=str, default="0")
@@ -136,7 +95,7 @@ def main(args):
     ).to(device)
 
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-5)
-    criterion = SoftDiceBCELoss(lambda_bce=args.lambda_bce)
+    criterion = SoftDiceBCELoss(lambda_bce=args.lambda_bce, logits=True)
     validation_criterion = SoftDiceBCELoss(lambda_bce=0.0)
     # Initialise reader parameters
 
@@ -162,8 +121,11 @@ def main(args):
             optimizer.zero_grad()
 
             logits = model(x)
-            p=torch.sigmoid(logits).detach()
-            lam = sigmoid_ramp(epoch, args.epochs+1)                # e.g. ramp 0->0.5
+            p =torch.sigmoid(logits).detach()
+            if epoch < 5:
+                lam = 0.0
+            else:
+                lam = sigmoid_ramp(epoch-4, args.epochs-4)                # e.g. ramp 0->0.5
             y_soft = (1 - lam) * y + lam * p
 
                    
@@ -250,7 +212,7 @@ def test(args, ckpt, val_loader, save_logs):
 
 if __name__ == "__main__":
     args = parse_args()
-    os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
+
     if args.phase == "train":
         main(args)
     elif args.phase == "test":

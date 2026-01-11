@@ -244,7 +244,7 @@ def validate_hier_em(
         y = batch["mask"].to(device).float()
         site_id = batch["site_id"].to(device).long()
         case_id = batch["case_id"].to(device).long()
-        if x.size(0)*(i+1) > 400:
+        if x.size(0)*(i+1) > 600:
             break
         logits = net(x)
         p = sigmoid(logits)  # [B,1,...]
