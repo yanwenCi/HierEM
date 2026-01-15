@@ -251,11 +251,11 @@ def validate_hier_em(
     ece_bins: int = 15,
     max_ece_voxels: int = 200_000,
 
-    # AUC modes:
-    # (A) sampled-global voxel AUC budget
-    max_auc_voxels_global: int = 2_000_000,
-    # (B) sampled-per-site voxel AUC budget
-    max_auc_voxels_per_site: int = 800_000,
+    # # AUC modes:
+    # # (A) sampled-global voxel AUC budget
+    # max_auc_voxels_global: int = 2_000_000,
+    # # (B) sampled-per-site voxel AUC budget
+    # max_auc_voxels_per_site: int = 800_000,
 
     risk_coverages: Optional[List[float]] = None,
     uncertainty_mode: str = "entropy",   # "entropy" | "margin"
@@ -280,15 +280,15 @@ def validate_hier_em(
     cnt_sum = torch.zeros(ece_bins, device=device)
     ece_vox_used = 0
 
-    # sampled-global AUC accumulators
-    auc_vox_used_global = 0
-    auc_p_global: List[np.ndarray] = []
-    auc_y_global: List[np.ndarray] = []
+    # # sampled-global AUC accumulators
+    # auc_vox_used_global = 0
+    # auc_p_global: List[np.ndarray] = []
+    # auc_y_global: List[np.ndarray] = []
 
-    # sampled-per-site AUC accumulators
-    site_auc_vox_used: Dict[int, int] = {}
-    site_auc_p: Dict[int, List[np.ndarray]] = {}
-    site_auc_y: Dict[int, List[np.ndarray]] = {}
+    # # sampled-per-site AUC accumulators
+    # site_auc_vox_used: Dict[int, int] = {}
+    # site_auc_p: Dict[int, List[np.ndarray]] = {}
+    # site_auc_y: Dict[int, List[np.ndarray]] = {}
 
     # per-site aggregators
     site_dice: Dict[int, ScalarAverager] = {}
@@ -352,40 +352,40 @@ def validate_hier_em(
             # fallback: treat as scalar
             hd95_avg.update(float(hd95_val.mean().item()), count=int(x.size(0)))
 
-        # --- sampled global voxel AUC
-        if auc_vox_used_global < max_auc_voxels_global:
-            p1 = p.detach().flatten()
-            y1 = ybin.detach().flatten()
-            remaining = max_auc_voxels_global - auc_vox_used_global
-            if p1.numel() > remaining:
-                idx = torch.randint(0, p1.numel(), size=(remaining,), device=device)
-                p1 = p1[idx]
-                y1 = y1[idx]
-            auc_p_global.append(p1.cpu().numpy().astype(np.float64))
-            auc_y_global.append(y1.cpu().numpy().astype(np.int64))
-            auc_vox_used_global += int(p1.numel())
+        # # --- sampled global voxel AUC
+        # if auc_vox_used_global < max_auc_voxels_global:
+        #     p1 = p.detach().flatten()
+        #     y1 = ybin.detach().flatten()
+        #     remaining = max_auc_voxels_global - auc_vox_used_global
+        #     if p1.numel() > remaining:
+        #         idx = torch.randint(0, p1.numel(), size=(remaining,), device=device)
+        #         p1 = p1[idx]
+        #         y1 = y1[idx]
+        #     auc_p_global.append(p1.cpu().numpy().astype(np.float64))
+        #     auc_y_global.append(y1.cpu().numpy().astype(np.int64))
+        #     auc_vox_used_global += int(p1.numel())
 
         # --- per-site sampled voxel AUC
-        for sid in site_id.unique().tolist():
-            sid_int = int(sid)
-            m = (site_id == sid)
+        # for sid in site_id.unique().tolist():
+        #     sid_int = int(sid)
+        #     m = (site_id == sid)
 
-            if sid_int not in site_auc_vox_used:
-                site_auc_vox_used[sid_int] = 0
-                site_auc_p[sid_int] = []
-                site_auc_y[sid_int] = []
+        #     if sid_int not in site_auc_vox_used:
+        #         site_auc_vox_used[sid_int] = 0
+        #         site_auc_p[sid_int] = []
+        #         site_auc_y[sid_int] = []
 
-            if site_auc_vox_used[sid_int] < max_auc_voxels_per_site:
-                ps = p[m].detach().flatten()
-                ys = ybin[m].detach().flatten()
-                remaining_s = max_auc_voxels_per_site - site_auc_vox_used[sid_int]
-                if ps.numel() > remaining_s:
-                    idxs = torch.randint(0, ps.numel(), size=(remaining_s,), device=device)
-                    ps = ps[idxs]
-                    ys = ys[idxs]
-                site_auc_p[sid_int].append(ps.cpu().numpy().astype(np.float64))
-                site_auc_y[sid_int].append(ys.cpu().numpy().astype(np.int64))
-                site_auc_vox_used[sid_int] += int(ps.numel())
+        #     if site_auc_vox_used[sid_int] < max_auc_voxels_per_site:
+        #         ps = p[m].detach().flatten()
+        #         ys = ybin[m].detach().flatten()
+        #         remaining_s = max_auc_voxels_per_site - site_auc_vox_used[sid_int]
+        #         if ps.numel() > remaining_s:
+        #             idxs = torch.randint(0, ps.numel(), size=(remaining_s,), device=device)
+        #             ps = ps[idxs]
+        #             ys = ys[idxs]
+        #         site_auc_p[sid_int].append(ps.cpu().numpy().astype(np.float64))
+        #         site_auc_y[sid_int].append(ys.cpu().numpy().astype(np.int64))
+        #         site_auc_vox_used[sid_int] += int(ps.numel())
 
         # --- ECE sampling
         if ece_vox_used < max_ece_voxels:
@@ -505,23 +505,23 @@ def validate_hier_em(
     # risk-coverage dice
     rc_dice = [float((rc_inter[c] + 1e-6) / (rc_den[c] + 1e-6)) for c in risk_coverages]
 
-    # sampled global voxel AUC
-    if len(auc_y_global) > 0:
-        y_all = np.concatenate(auc_y_global, axis=0)
-        p_all = np.concatenate(auc_p_global, axis=0)
-        auc_voxel_sampled_global = auc_from_flat_numpy(y_all, p_all)
-    else:
-        auc_voxel_sampled_global = float("nan")
+    # # sampled global voxel AUC
+    # if len(auc_y_global) > 0:
+    #     y_all = np.concatenate(auc_y_global, axis=0)
+    #     p_all = np.concatenate(auc_p_global, axis=0)
+    #     auc_voxel_sampled_global = auc_from_flat_numpy(y_all, p_all)
+    # else:
+    #     auc_voxel_sampled_global = float("nan")
 
-    # sampled per-site voxel AUC
-    site_auc_voxel_sampled: Dict[int, float] = {}
-    for sid_int in site_auc_y.keys():
-        if len(site_auc_y[sid_int]) == 0:
-            site_auc_voxel_sampled[sid_int] = float("nan")
-            continue
-        ys = np.concatenate(site_auc_y[sid_int], axis=0)
-        ps = np.concatenate(site_auc_p[sid_int], axis=0)
-        site_auc_voxel_sampled[sid_int] = auc_from_flat_numpy(ys, ps)
+    # # sampled per-site voxel AUC
+    # site_auc_voxel_sampled: Dict[int, float] = {}
+    # for sid_int in site_auc_y.keys():
+    #     if len(site_auc_y[sid_int]) == 0:
+    #         site_auc_voxel_sampled[sid_int] = float("nan")
+    #         continue
+    #     ys = np.concatenate(site_auc_y[sid_int], axis=0)
+    #     ps = np.concatenate(site_auc_p[sid_int], axis=0)
+    #     site_auc_voxel_sampled[sid_int] = auc_from_flat_numpy(ys, ps)
 
     # case-wise AUC (recommended summary)
     auc_case_mean, auc_case_std, auc_case_n = _nanmean_std(case_auc_all)
@@ -551,8 +551,8 @@ def validate_hier_em(
             "hd95": site_hd95[sid_int].mean(),
 
             # AUC summaries:
-            "auc_voxel_sampled": site_auc_voxel_sampled.get(int(sid_int), float("nan")),
-            "auc_voxels_used": int(site_auc_vox_used.get(int(sid_int), 0)),
+            # "auc_voxel_sampled": site_auc_voxel_sampled.get(int(sid_int), float("nan")),
+            # "auc_voxels_used": int(site_auc_vox_used.get(int(sid_int), 0)),
             "auc_casewise_mean": site_auc_casewise.get(int(sid_int), {}).get("auc_casewise_mean", float("nan")),
             "auc_casewise_std": site_auc_casewise.get(int(sid_int), {}).get("auc_casewise_std", 0.0),
             "auc_casewise_n_valid": site_auc_casewise.get(int(sid_int), {}).get("n_valid_cases", 0),
@@ -589,8 +589,8 @@ def validate_hier_em(
         "ece_voxels_used": int(ece_vox_used),
 
         # AUC outputs
-        "auc_voxel_sampled_global": auc_voxel_sampled_global,
-        "auc_voxels_used_global": int(auc_vox_used_global),
+        # "auc_voxel_sampled_global": auc_voxel_sampled_global,
+        # "auc_voxels_used_global": int(auc_vox_used_global),
         "auc_casewise_mean": auc_case_mean,
         "auc_casewise_std": auc_case_std,
         "auc_casewise_n_valid": int(auc_case_n),
@@ -637,8 +637,8 @@ def print_validation_report(res: Dict):
     print(f"Sens: {res['sens']:.4f}   Spec: {res['spec']:.4f}  Prec: {res['prec']:.4f}")
     print(f"Brier: {res['brier']:.6f}  ECE: {res['ece']:.6f}  Unc-Err Corr: {res['uncertainty_error_corr']:.4f}")
 
-    print(f"\nAUC (voxel-wise, sampled global): {res['auc_voxel_sampled_global']:.6f}  "
-          f"(voxels used: {res['auc_voxels_used_global']})")
+    # print(f"\nAUC (voxel-wise, sampled global): {res['auc_voxel_sampled_global']:.6f}  "
+    #       f"(voxels used: {res['auc_voxels_used_global']})")
     print(f"AUC (voxel-wise, case-wise mean±std): {res['auc_casewise_mean']:.6f} ± {res['auc_casewise_std']:.6f}  "
           f"(valid cases: {res['auc_casewise_n_valid']}, skipped: {res['auc_casewise_n_skipped']})")
 
@@ -651,7 +651,7 @@ def print_validation_report(res: Dict):
         print(
             f"  site={sid}: dice={r['dice_mean']:.4f}, iou={r['iou_mean']:.4f}, "
             f"sens={r['sens']:.4f}, spec={r['spec']:.4f}, brier={r['brier']:.6f}, hd95={r['hd95']:.4f}, "
-            f"auc_voxel_sampled={r['auc_voxel_sampled']:.6f} (vox={r['auc_voxels_used']}), "
+            # f"auc_voxel_sampled={r['auc_voxel_sampled']:.6f} (vox={r['auc_voxels_used']}), "
             f"auc_casewise={r['auc_casewise_mean']:.6f}±{r['auc_casewise_std']:.6f} "
             f"(valid={r['auc_casewise_n_valid']}, skipped={r['auc_casewise_n_skipped']})"
         )

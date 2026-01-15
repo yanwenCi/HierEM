@@ -1,6 +1,6 @@
 #$ -S /bin/bash
 #$ -j y
-#$ -N testemmix
+#$ -N testem0
 #$ -l tmem=16G
 #$ -l gpu=true,gpu_type=a6000|rtx4090|rtx8000|v100|a100_80|rtx4090|rtx3090
 #$ -l h_vmem=16G
@@ -22,7 +22,7 @@ export PYTHONUNBUFFERED=1
 
 #python run_EM_seg_multiset.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/multiEM_loso2.pth/multiset_EM
 
-python run_EM_seg_multiset.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --ckpt checkpoints/multiEM_loso0_3_iter.pth
+python run_EM_seg_multiset.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --ckpt checkpoints/multiEM_loso0lr3_5.pth
 
 #python run_EM_seg_multiset.py --batch_size 4 --phase test --test_loso  --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/multiEM_loso2_3_iterbest.pth
 
