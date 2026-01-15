@@ -13,13 +13,13 @@ from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val
 # ===========================
 # Deep-EM core
 # ===========================
-def init_reader_params(num_readers):
+def init_reader_params(num_readers, device):
     """
     Initialise sensitivities and specificities for each reader.
     """
     # reasonable starting guess
-    sens = torch.full((num_readers,), 0.9, dtype=torch.float32)
-    spec = torch.full((num_readers,), 0.9, dtype=torch.float32)
+    sens = torch.full((num_readers,), 0.9, dtype=torch.float32).to(device)  
+    spec = torch.full((num_readers,), 0.9, dtype=torch.float32).to(device)
     return sens, spec
 
 def compute_q_from_readers_only(masks, sens, spec, pi=0.5, eps=1e-6):
@@ -206,14 +206,14 @@ def parse_args():
     parser.add_argument("--lr", type=float, default=1e-2)
     parser.add_argument("--spatial_dims", type=int, default=3)  # 2 or 3
     parser.add_argument("--in_channels", type=int, default=3)
-    parser.add_argument("--lambda_bce", type=float, default=0.5)
+    parser.add_argument("--lambda_bce", type=float, default=0.2)
     parser.add_argument("--em_outer_iters", type=int, default=3)
     parser.add_argument("--ckpt", type=str, default="deep_em_safeseg.pth")
     parser.add_argument("--gpu", type=str, default="0")
     return parser.parse_args()
 
-def main():
-    args = parse_args()
+def main(args):
+   
     # os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -269,7 +269,7 @@ def main():
     criterion = SoftDiceBCELoss(lambda_bce=args.lambda_bce)
     validation_criterion = SoftDiceBCELoss(lambda_bce=0.0)
     # Initialise reader parameters
-    sens, spec = init_reader_params(num_readers)
+    sens, spec = init_reader_params(num_readers, device)
 
     best_val_loss = float("inf")
     best_val_loss = float("inf")
@@ -306,8 +306,9 @@ def main():
                 loss.backward()
                 optimizer.step()
 
-                running_train_loss += loss.item() 
-
+                running_train_loss += loss.item() * images.size(0)
+                if (i + 1) % 50 == 0:
+                    print(f'segmentation epoch {i+1} / {len(train_loader)} batch loss: {loss.item():.4f}')
             train_loss = running_train_loss / len(train_loader.dataset)
 
             # Optional: visualise one slice
@@ -344,7 +345,7 @@ def main():
                         s = torch.sigmoid(logits)
 
                         # you chose to validate vs reader 0 only
-                        val_loss = validation_criterion(s, masks[:, 0:1, ...])
+                        val_loss = validation_criterion(s, masks)
                         running_val_loss += val_loss.item() * images.size(0)
 
                 val_loss = running_val_loss / len(val_loader.dataset)
@@ -352,7 +353,7 @@ def main():
                 print(
                 f"[EM {em_iter + 1}/{args.em_outer_iters}] "
                 f"Epoch {epoch:03d} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | "
-                f"sens={sens.numpy()} | spec={spec.numpy()}"
+                f"sens={sens.cpu().numpy()} | spec={spec.cpu().numpy()}"
                 )
 
                 if val_loss < best_val_loss:
@@ -388,5 +389,45 @@ def main():
         
         print(f"  [EM {em_iter + 1}] updated sens={sens.cpu().numpy()} | spec={spec.cpu().numpy()}")
 
+
+def test(args, ckpt, val_loader, save_logs):
+    from evaluation import validate_hier_em, print_validation_report
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model = get_unet(
+        spatial_dims=args.spatial_dims,
+        in_channels=args.in_channels,
+        out_channels=1,  # one channel: p(Z=1|X)
+    ).to(device)
+    model.load_state_dict(ckpt["model_state_dict"])
+    model.eval()
+    res = validate_hier_em(model, val_loader, device, save_logs=save_logs)
+    print_validation_report(res)
+     
 if __name__ == "__main__":
-    main()
+    args = parse_args()
+    if args.phase == "train":
+        main(args)
+    elif args.phase == "test":
+        if args.test_loso:
+            data_phase = "loso"
+        else:
+            data_phase = "test"
+        ckpt = torch.load(args.ckpt, map_location='cpu', weights_only=True)
+        val_path=args.data_path_test if args.data_path_test is not None else args.data_path
+        val_ds = HierEMDataset(
+        data_path=val_path,
+        phase=data_phase,
+        transform=make_val_transform_3d(),
+        mimic_R=False,
+        mask_reduce="reader",      # or "vote"
+        reader_index=0,
+        )
+        print(f"Testing path {val_path}, including cases: {len(val_ds)}, ckpt: {args.ckpt}")
+        val_loader = DataLoader(
+        val_ds,
+        batch_size=args.batch_size,
+        shuffle=False,
+        num_workers=1,
+        pin_memory=True,
+        )
+        test(args, ckpt, val_loader, save_logs=True)

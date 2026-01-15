@@ -21,7 +21,7 @@ python run_CNN_seg.py --batch_size 4 --phase test --data_path ../Datasets/Prosta
 
 #python run_CNN_seg.py --batch_size 12 --phase test --test_loso  --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --ckpt checkpoints/CNN_loso2.pth
 
-#python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
+python run_CNN_seg.py --batch_size 4 --phase test --test_loso --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --ckpt checkpoints/CNN_loso0.pth
 
 #python run_CNN_seg.py --batch_size 12 --phase test --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso3_ratio0.9/ --ckpt checkpoints/CNN_loso3.pth
 

@@ -1,6 +1,6 @@
 #$ -S /bin/bash
 #$ -j y
-#$ -N cnnmix
+#$ -N cnn0
 #$ -l tmem=32G
 #$ -l gpu=true
 #$ -l gpu_type=!(gtx1080|gtx1080ti|rtx2080ti|titanxp|titanx|l40s)
@@ -18,6 +18,6 @@ conda activate ../env
 
 export PYTHONUNBUFFERED=1
 
-#python run_CNN_seg.py --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --phase train --ckpt checkpoints/CNN_loso0.pth --epochs 40
+python run_CNN_seg.py --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --phase train --ckpt checkpoints/CNN_loso0.pth --epochs 40 --lr 0.001
 
-python run_CNN_seg.py --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --phase train --ckpt checkpoints/CNN_mixed.pth --epochs 40 --lr 0.001
+#python run_CNN_seg.py --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --phase train --ckpt checkpoints/CNN_mixed.pth --epochs 40 --lr 0.001

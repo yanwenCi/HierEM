@@ -1,6 +1,6 @@
 #$ -S /bin/bash
 #$ -j y
-#$ -N em_nohier2
+#$ -N em_nohiermix
 #$ -l tmem=32G
 #$ -l gpu=1,gpu_type=!(gtx1080|gtx1080ti|rtx2080ti|titanxp|titanx|l40s)
 #$ -l h_vmem=32G
@@ -25,10 +25,10 @@ conda activate ../env
 
 export PYTHONUNBUFFERED=1
 
-#python run_EM_seg.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --phase train --ckpt checkpoints/EM_mixed.pth
+python run_EM_seg.py  --batch_size 12 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_mixed_0123_ratio0.8/ --phase train --ckpt checkpoints/EM_mixed.pth
 
 #python run_EM_seg.py  --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso0_ratio0.9/ --phase train --ckpt checkpoints/EM_loso0.pth 
 
 #python run_EM_seg.py  --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso1_ratio0.9/ --phase train --ckpt checkpoints/EM_loso1.pth
 
-python run_EM_seg.py  --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --phase train --ckpt checkpoints/EM_loso2.pth 
+#python run_EM_seg.py  --batch_size 8 --data_path ../Datasets/ProstateDatasets/data_split_files/multiset_loso2_ratio0.9/ --phase train --ckpt checkpoints/EM_loso2.pth 

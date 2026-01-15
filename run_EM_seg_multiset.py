@@ -402,7 +402,7 @@ class HierEMTrainer:
                 gamma = sigmoid_ramp(t, self.cfg.theta_epochs_per_em, max_val=0.5, k=10.0)
                 theta_loss = self.train_theta_one_epoch(train_loader, gamma=gamma)
                 if _%5==0:
-                    res = self.validate(test_loader, early_stop=True)
+                    res = self.validate(test_loader, early_stop=False)
                     if res["dice_mean"] > best_dice:
                         best_dice = res["dice_mean"]
                         save_p = f"{args.ckpt.replace('.pth', '_{t+1}_iter.pth')}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
@@ -420,7 +420,7 @@ class HierEMTrainer:
             print(f"[OuterEM {t+1}/{self.cfg.em_iters}] theta_loss={theta_loss:.4f}  phi_loss={phi_loss:.2f}")
             if self.test_interval > 0:
                 if (t+1) % self.test_interval == 0:
-                    res = self.validate(test_loader, early_stop=True) 
+                    res = self.validate(test_loader, early_stop=False) 
                     save_p = f"{args.ckpt}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
                     self.save_checkpoint(save_p)
 
