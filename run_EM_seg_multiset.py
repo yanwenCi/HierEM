@@ -15,6 +15,7 @@ from multiset_dataloader import HierEMDataset, make_train_transform_3d, make_val
 from utils import get_unet
 from evaluation import validate_hier_em, print_validation_report
 from utils import dice_loss, dice_ce_loss, get_unet, sigmoid_ramp
+from utils import set_seed, seed_worker
 # -----------------------------
 #  Utilities
 # -----------------------------
@@ -262,6 +263,7 @@ class EMConfig:
     lr_theta: float = 1e-4
     weight_decay_theta: float = 1e-5
     eps: float = 1e-6
+    seed: int = 42
 
 
 class HierEMTrainer:
@@ -405,7 +407,7 @@ class HierEMTrainer:
                     res = self.validate(test_loader, early_stop=False)
                     if res["dice_mean"] > best_dice:
                         best_dice = res["dice_mean"]
-                        save_p = f"{args.ckpt.replace('.pth', '_{t+1}_iter.pth')}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
+                        save_p = f"{args.ckpt.replace('.pth', '_{t+1}.pth')}" if args.ckpt.endswith( ".pth") else f"{args.ckpt}/{args.name}_{t+1}_iter.pth"
                         self.save_checkpoint(save_p)
             logs["theta_loss"].append(theta_loss)
 
@@ -416,13 +418,13 @@ class HierEMTrainer:
             # --- M-step (phi): update hierarchical reliability with fixed counts
             phi_loss = self.update_phi_lbfgs(TP, P, TN, N)
             logs["phi_loss"].append(phi_loss)
-
             print(f"[OuterEM {t+1}/{self.cfg.em_iters}] theta_loss={theta_loss:.4f}  phi_loss={phi_loss:.2f}")
-            if self.test_interval > 0:
-                if (t+1) % self.test_interval == 0:
-                    res = self.validate(test_loader, early_stop=False) 
-                    save_p = f"{args.ckpt}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
-                    self.save_checkpoint(save_p)
+            
+            # if self.test_interval > 0:
+            #     if (t+1) % self.test_interval == 0:
+            #         res = self.validate(test_loader, early_stop=False) 
+            #         save_p = f"{args.ckpt}" if args.ckpt.endswith(".pth") else f"{args.ckpt}/{args.name}_{t+1}.pth"
+            #         self.save_checkpoint(save_p)
 
         return logs
     
@@ -463,6 +465,8 @@ def parse_args():
     parser.add_argument("--name", type=str, default="multiset_EM")
     parser.add_argument("--gpu", type=str, default="0")
     parser.add_argument("--loss_fn", type=str, default="dice")
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--deterministic", action="store_true")
     return parser.parse_args()
 
 def test(args):
@@ -524,6 +528,13 @@ def main(args):
     if not os.path.exists(args.ckpt):  
         os.makedirs(args.ckpt)
     # Datasets
+
+    set_seed(args.seed, deterministic=args.deterministic)
+
+    # DataLoader generator controls shuffle order deterministically
+    g = torch.Generator()
+    g.manual_seed(args.seed)
+
     train_ds = HierEMDataset(
     data_path=args.data_path,
     phase="train",
@@ -542,6 +553,7 @@ def main(args):
         mask_reduce="reader",      # or "vote"
     reader_index=0,
     )
+
     print(f"Validation cases: {len(val_ds)}")
     train_loader = DataLoader(
         train_ds,
@@ -549,6 +561,8 @@ def main(args):
         shuffle=True,
         num_workers=1,
         pin_memory=True,
+        generator=g,
+        worker_init_fn=seed_worker,
     )
     K = len(train_ds.case_key_to_id)
     S = len(train_ds.site_key_to_id)
@@ -560,6 +574,8 @@ def main(args):
         shuffle=False,
         num_workers=1,
         pin_memory=True,
+        generator=g,
+        worker_init_fn=seed_worker,
     )
 
     phi = HierReliability(

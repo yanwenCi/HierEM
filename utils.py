@@ -2,10 +2,12 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import math
+import os
+import random
 
 import numpy as np
 from scipy.ndimage import binary_erosion, distance_transform_edt
-
+from monai.utils import set_determinism
 
 # You can replace this with your own UNet if you don’t want MONAI
 try:
@@ -17,9 +19,12 @@ except ImportError:
 
 
 
-def get_unet(spatial_dims, in_channels, out_channels, features=[32*2**i for i in range(5)]):
+def get_unet(spatial_dims, in_channels, out_channels,
+              features=[32*2**i for i in range(5)],
+              seed: int = 42) -> nn.Module:
     if not HAS_MONAI:
         raise RuntimeError("MONAI not available. Replace get_unet with your own model.")
+    set_determinism(seed=seed)
     model = UNet(
         spatial_dims=spatial_dims,
         in_channels=in_channels,
@@ -170,3 +175,30 @@ class SoftDiceBCELoss(nn.Module):
         else:
             return dice_loss 
 
+
+def set_seed(seed: int = 42, deterministic: bool = True):
+    os.environ["PYTHONHASHSEED"] = str(seed)
+    random.seed(seed)
+    np.random.seed(seed)
+
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+
+    if deterministic:
+        torch.backends.cudnn.deterministic = True
+        torch.backends.cudnn.benchmark = False
+        try:
+            torch.use_deterministic_algorithms(True)
+        except Exception:
+            pass
+    else:
+        torch.backends.cudnn.deterministic = False
+        torch.backends.cudnn.benchmark = True
+
+
+def seed_worker(worker_id: int):
+    # make dataloader workers deterministic
+    worker_seed = torch.initial_seed() % 2**32
+    np.random.seed(worker_seed)
+    random.seed(worker_seed)

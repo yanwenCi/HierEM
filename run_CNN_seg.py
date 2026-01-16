@@ -10,7 +10,7 @@ from utils import dice_ce_loss, dice_loss
 import cv2
 import numpy as np
 from utils import get_unet, SoftDiceBCELoss
-
+from utils import set_seed, seed_worker
 
 # ===========================
 # Train loop (Deep EM)
@@ -21,7 +21,8 @@ def parse_args():
     parser.add_argument("--data_path", type=str, default=None)
     parser.add_argument("--data_path_test", type=str, default=None)
     parser.add_argument("--phase", type=str, required=True)
-
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--deterministic", action="store_true")
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--epochs_test", type=int, default=5)
     parser.add_argument("--batch_size", type=int, default=8)
@@ -40,7 +41,9 @@ def parse_args():
 def main(args):
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
+    set_seed(42, deterministic=True)
+    g=torch.Generator()
+    g.manual_seed(args.seed)
     # Datasets
     train_ds = HierEMDataset(
     data_path=args.data_path,
@@ -70,6 +73,8 @@ def main(args):
         shuffle=True,
         num_workers=1,
         pin_memory=True,
+        generator=g,
+        worker_init_fn=seed_worker,
     )
 
     val_loader = DataLoader(
@@ -78,6 +83,8 @@ def main(args):
         shuffle=False,
         num_workers=1,
         pin_memory=True,
+        generator=g,
+        worker_init_fn=seed_worker,
     )
 
 
